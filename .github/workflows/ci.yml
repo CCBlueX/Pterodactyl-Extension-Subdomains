@@ -11,20 +11,26 @@ env:
   PANEL_REPOSITORY: pterodactyl/panel
   PANEL_REF: v2.0.0-beta.4
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.PANEL_REPOSITORY }}
           ref: ${{ env.PANEL_REF }}
           path: .panel
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: .panel/package-lock.json
       - run: npm ci && npm run sdk:generate && npm run sdk:testing
         working-directory: .panel
       - run: npm install
@@ -36,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
@@ -52,15 +58,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.PANEL_REPOSITORY }}
           ref: ${{ env.PANEL_REF }}
           path: .panel
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: .panel/package-lock.json
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
