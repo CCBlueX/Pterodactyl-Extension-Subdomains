@@ -54,19 +54,21 @@ final readonly class Manager
     }
 
     /** $name is what the user typed on domains with typed names, and null on pattern and random domains. */
-    public function create(Server $server, Domain $domain, ?string $name, ?int $allocation = null, ?string $note = null): Record
+    public function create(Server $server, Domain $domain, ?string $name, ?int $allocation = null, ?string $note = null, bool $proxied = false): Record
     {
         $automatic = $domain->naming()->isAutomatic();
+        $proxyProblem = $proxied ? Providers::proxyProblem($domain->provider, (bool) $domain->allow_proxy, $domain->name) : null;
 
         match (true) {
             ! $this->domainsFor($server)->contains('id', $domain->id) => throw new RuntimeException('That domain is not available for this server.'),
+            $proxyProblem !== null => throw new RuntimeException($proxyProblem),
             $automatic && $name !== null => throw new RuntimeException("Names on {$domain->name} are picked automatically."),
             ! $automatic && $name === null => throw new RuntimeException('Enter a name.'),
             Limits::isFull($this->records($server)->count(), $this->limit($server)) => throw new RuntimeException('This server has reached its subdomain limit.'),
             default => $this->checkAllocation($server, $allocation),
         };
 
-        $record = $this->insert($server, $domain, $name, $allocation, $note);
+        $record = $this->insert($server, $domain, $name, $allocation, $note, $proxied);
 
         try {
             $this->sync($record, $server);
@@ -112,12 +114,22 @@ final readonly class Manager
     }
 
     /**
-     * Points the subdomain at another allocation (null for the primary one), changes its note and, on domains with
-     * typed names, renames it. DNS is updated right away.
+     * Points the subdomain at another allocation (null for the primary one), changes its note and proxy flag and,
+     * on domains with typed names, renames it. DNS is updated right away.
      */
-    public function update(Record $record, Server $server, ?int $allocation, ?string $note, ?string $name = null): void
+    public function update(Record $record, Server $server, ?int $allocation, ?string $note, ?string $name = null, ?bool $proxied = null): void
     {
         $this->checkAllocation($server, $allocation);
+        $nextProxied = $proxied ?? (bool) $record->proxied;
+
+        if ($nextProxied && (! $record->proxied || ! Providers::supportsProxy($record->domain->provider))) {
+            $problem = Providers::proxyProblem($record->domain->provider, (bool) $record->domain->allow_proxy, $record->domain->name);
+
+            if ($problem !== null) {
+                throw new RuntimeException($problem);
+            }
+        }
+
         $previous = $record->name;
         $name = $name === null ? $previous : mb_strtolower(mb_trim($name));
 
@@ -135,7 +147,7 @@ final readonly class Manager
         }
 
         try {
-            $record->update(['name' => $name, 'allocation_id' => $allocation, 'fallback_from' => null, 'note' => $note]);
+            $record->update(['name' => $name, 'allocation_id' => $allocation, 'fallback_from' => null, 'note' => $note, 'proxied' => $nextProxied]);
         } catch (UniqueConstraintViolationException) {
             throw new RuntimeException("{$record->domain->naming()->hostname($name)} is already taken.");
         }
@@ -239,11 +251,11 @@ final readonly class Manager
         $node = NodeTarget::query()->find($server->node_id)?->settings() ?? [];
         $target = Target::for($node, (string) $server->node->fqdn, (string) $allocation->ip, $allocation->ip_alias, (int) $allocation->port, static fn (string $host): string => gethostbyname($host));
 
-        return [$this->templates->forEgg($server->egg)->records($target, $record->name, $record->hostname(), $server->name), $target];
+        return [$this->templates->forEgg($server->egg)->records($target, $record->name, $record->hostname(), $server->name, (bool) $record->proxied), $target];
     }
 
     /** Inserts the subdomain. An automatic name someone else took in the meantime is picked again. */
-    private function insert(Server $server, Domain $domain, ?string $name, ?int $allocation, ?string $note): Record
+    private function insert(Server $server, Domain $domain, ?string $name, ?int $allocation, ?string $note, bool $proxied): Record
     {
         $automatic = $domain->naming()->isAutomatic();
 
@@ -267,6 +279,7 @@ final readonly class Manager
                     'allocation_id' => $allocation,
                     'name' => $label,
                     'note' => $note,
+                    'proxied' => $proxied,
                 ]);
             } catch (UniqueConstraintViolationException $exception) {
                 if (! $automatic || $attempt >= self::INSERT_ATTEMPTS) {

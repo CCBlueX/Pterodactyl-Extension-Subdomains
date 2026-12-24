@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createExtensionTestHost } from '@pterodactyl/sdk/testing';
-import type { AdminOverview } from '../api';
+import { addDomain, updateDomain, type AdminOverview } from '../api';
 import { Template } from './fixtures';
 import AdminScreen from './AdminScreen';
 
@@ -14,6 +14,7 @@ const overview: AdminOverview = {
             provider: 'cloudflare',
             zone: 'example.com',
             enabled: true,
+            allow_proxy: true,
             eggs: [5],
             naming_mode: 'pattern',
             naming_pattern: '{username}-{server}',
@@ -21,6 +22,21 @@ const overview: AdminOverview = {
             records: 2,
             credentials: { token: null },
             secrets: ['token'],
+        },
+        {
+            id: 2,
+            name: 'bunny.example.net',
+            provider: 'bunny',
+            zone: 'example.net',
+            enabled: true,
+            allow_proxy: false,
+            eggs: [],
+            naming_mode: 'custom',
+            naming_pattern: '{username}-{server}',
+            naming_length: 8,
+            records: 0,
+            credentials: {},
+            secrets: ['api_key'],
         },
     ],
     nodes: [{ id: 1, name: 'Node 1', fqdn: 'node1.example.net', mode: 'ip', ipv4: null, ipv6: null, hostname: null }],
@@ -30,8 +46,8 @@ const overview: AdminOverview = {
     ],
     allowed_eggs: [],
     providers: [
-        { id: 'cloudflare', label: 'Cloudflare', fields: [{ key: 'token', label: 'API token', secret: true, required: false, placeholder: '', help: 'Zone: Read and DNS: Edit.' }] },
-        { id: 'bunny', label: 'Bunny DNS', fields: [{ key: 'api_key', label: 'API key', secret: true, required: true, placeholder: '', help: '' }] },
+        { id: 'cloudflare', label: 'Cloudflare', proxy: true, fields: [{ key: 'token', label: 'API token', secret: true, required: false, placeholder: '', help: 'Zone: Read and DNS: Edit.' }] },
+        { id: 'bunny', label: 'Bunny DNS', proxy: false, fields: [{ key: 'api_key', label: 'API key', secret: true, required: true, placeholder: '', help: '' }] },
     ],
     templates: {
         default: { template: Template.standard, custom: false },
@@ -42,6 +58,8 @@ const overview: AdminOverview = {
 vi.mock('../api', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../api')>()),
     getAdmin: vi.fn(async () => overview),
+    addDomain: vi.fn(async () => overview),
+    updateDomain: vi.fn(async () => overview),
     getRecords: vi.fn().mockResolvedValue({
         data: [
             {
@@ -78,6 +96,7 @@ vi.mock('@pterodactyl/sdk', async (importOriginal) => ({
 let host: ReturnType<typeof createExtensionTestHost> | undefined;
 
 afterEach(() => {
+    vi.clearAllMocks();
     cleanup();
     host?.dispose();
     host = undefined;
@@ -105,7 +124,7 @@ test('shows domains without their secrets', async () => {
     expect(screen.getByText('{username}-{server}')).toBeTruthy();
     expect(screen.getByText('Cloudflare')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
 
     const token = (await screen.findByLabelText('API token')) as HTMLInputElement;
     expect(token.value).toBe('');
@@ -116,7 +135,7 @@ test('shows domains without their secrets', async () => {
 test('edits a range and shows a live example of its names', async () => {
     renderScreen();
     fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
 
     expect(((await screen.findByLabelText('Domain or range')) as HTMLInputElement).value).toBe('mc.example.com');
     expect(screen.getByText(/e\.g\. play\.example\.com or serv\.example\.com/)).toBeTruthy();
@@ -128,6 +147,33 @@ test('edits a range and shows a live example of its names', async () => {
     expect(await screen.findByText('mc-7unrl0q1-k7m2x9qa.mc.example.com')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Characters'), { target: { value: '4' } });
     expect(await screen.findByText('mc-7unrl0q1-k7m2.mc.example.com')).toBeTruthy();
+});
+
+test('toggles Cloudflare proxy per domain and hides it for non-Cloudflare providers', async () => {
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Domains' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]!);
+
+    const toggle = await screen.findByRole('switch', { name: /Allow Cloudflare proxy/ });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+        expect(updateDomain).toHaveBeenCalledWith(1, {
+            eggs: [5],
+            allow_proxy: false,
+            naming_mode: 'pattern',
+            naming_pattern: '{username}-{server}',
+            naming_length: 8,
+        })
+    );
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]!);
+    expect(await screen.findByLabelText('API key')).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: /Allow Cloudflare proxy/ })).toBeNull();
+    expect(addDomain).not.toHaveBeenCalled();
 });
 
 test('documents placeholders and previews the minecraft template', async () => {

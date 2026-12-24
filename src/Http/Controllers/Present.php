@@ -33,7 +33,7 @@ final class Present
             'fallback_from' => $record->fallback_from,
             'note' => $record->note,
             'srv' => array_any($dns, static fn (DnsRecord $item): bool => $item->type === 'SRV'),
-            'proxied' => array_any($dns, static fn (DnsRecord $item): bool => $item->proxied),
+            'proxied' => (bool) $record->proxied || array_any($dns, static fn (DnsRecord $item): bool => $item->proxied),
             'error' => $record->error,
             'created_at' => $record->created_at?->toAtomString(),
         ];
@@ -61,6 +61,7 @@ final class Present
             'provider' => $domain->provider,
             'zone' => $domain->zone_name ?? $domain->name,
             'enabled' => $domain->enabled,
+            'allow_proxy' => $domain->allowsProxy(),
             'eggs' => array_values(array_map('intval', $domain->eggs ?? [])),
             'naming_mode' => $naming->mode,
             'naming_pattern' => $naming->pattern,

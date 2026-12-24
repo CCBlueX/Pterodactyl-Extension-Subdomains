@@ -23,6 +23,24 @@ final class DnsRecordTest extends TestCase
         $this->assertSame([[], []], DnsRecord::diff([$a], [new DnsRecord('A', 'PLAY.example.com', '203.0.113.7')]));
     }
 
+    public function test_diff_recreates_records_when_proxied_toggles(): void
+    {
+        $plain = new DnsRecord('A', 'map.example.com', '203.0.113.7', proxied: false, id: 'a1');
+        $srv = new DnsRecord('SRV', '_minecraft._tcp.map.example.com', 'map.example.com', priority: 0, weight: 5, port: 8100, id: 's1');
+        $proxied = new DnsRecord('A', 'map.example.com', '203.0.113.7', proxied: true);
+
+        [$delete, $create] = DnsRecord::diff([$plain, $srv], [$proxied]);
+        $this->assertSame([$plain, $srv], $delete);
+        $this->assertSame([$proxied], $create);
+
+        $storedProxied = $proxied->withId('a2');
+        [$deleteBack, $createBack] = DnsRecord::diff([$storedProxied], [$plain->withId(null), $srv->withId(null)]);
+        $this->assertSame([$storedProxied], $deleteBack);
+        $this->assertEquals([$plain->withId(null), $srv->withId(null)], $createBack);
+
+        $this->assertSame([[], []], DnsRecord::diff([$storedProxied], [$proxied]));
+    }
+
     public function test_round_trips_through_arrays(): void
     {
         $record = new DnsRecord('CNAME', 'web.example.com', 'node.example.net', 300, true, comment: 'Website', id: '7');

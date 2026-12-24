@@ -82,4 +82,19 @@ final class TemplateTest extends TestCase
 
         $this->assertSame('my-survival on serv.example.com', $records[0]->comment);
     }
+
+    public function test_per_record_proxy_omits_srv_and_uses_auto_ttl(): void
+    {
+        $target = new Target('203.0.113.7', '2001:db8::1', 'node.example.net', 8100);
+        $records = (new Template(srv: true, skipPort: 25565, ttl: 300))->records($target, 'map', 'map.example.com', 'Survival', proxied: true);
+
+        $this->assertEquals([
+            new DnsRecord('A', 'map.example.com', '203.0.113.7', DnsRecord::AUTO_TTL, proxied: true),
+            new DnsRecord('AAAA', 'map.example.com', '2001:db8::1', DnsRecord::AUTO_TTL, proxied: true),
+        ], $records);
+
+        $cname = Template::minecraft()->records(new Target(null, null, 'home.example.net', 8100, true), 'map', 'map.example.com', 'Survival', proxied: true);
+
+        $this->assertEquals([new DnsRecord('CNAME', 'map.example.com', 'home.example.net', DnsRecord::AUTO_TTL, proxied: true)], $cname);
+    }
 }

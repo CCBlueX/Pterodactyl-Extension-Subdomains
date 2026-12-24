@@ -18,6 +18,11 @@ final readonly class Settings
         return (int) ($this->get('default_limit') ?? 1);
     }
 
+    public function showInConsole(): bool
+    {
+        return (bool) ($this->get('show_in_console') ?? true);
+    }
+
     /** @return list<string> */
     public function reservedNames(): array
     {

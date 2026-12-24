@@ -22,6 +22,7 @@ use Subdomains\Dns\DnsRecord;
  * @property string|null $target
  * @property int|null $port
  * @property string|null $note
+ * @property bool $proxied
  * @property list<array<string, mixed>>|null $dns_records
  * @property string|null $error
  * @property Domain $domain
@@ -31,11 +32,13 @@ final class Record extends Model
 {
     protected $table = 'ext_subdomains_records';
 
-    protected $fillable = ['domain_id', 'server_id', 'server_uuid', 'allocation_id', 'fallback_from', 'name', 'target', 'port', 'note', 'dns_records', 'error'];
+    protected $fillable = ['domain_id', 'server_id', 'server_uuid', 'allocation_id', 'fallback_from', 'name', 'target', 'port', 'note', 'proxied', 'dns_records', 'error'];
+
+    protected $attributes = ['proxied' => false];
 
     protected function casts(): array
     {
-        return ['dns_records' => 'array', 'port' => 'integer', 'allocation_id' => 'integer'];
+        return ['dns_records' => 'array', 'port' => 'integer', 'allocation_id' => 'integer', 'proxied' => 'boolean'];
     }
 
     /** @return BelongsTo<Domain, $this> */

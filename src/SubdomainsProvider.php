@@ -25,7 +25,7 @@ class SubdomainsProvider extends ExtensionProvider
         $this->registerPermissions('Subdomains.', [
             'read' => 'See the server\'s subdomains.',
             'create' => 'Create subdomains.',
-            'update' => 'Rename subdomains (on domains where users type the name) and change their allocation and note.',
+            'update' => 'Rename subdomains (on domains where users type the name) and change their allocation, proxy setting and note.',
             'delete' => 'Delete subdomains.',
             'manage' => 'Create, change and delete subdomains (the permission from version 1.0).',
         ]);
@@ -35,6 +35,12 @@ class SubdomainsProvider extends ExtensionProvider
                 ->label('Subdomains per server')
                 ->help('Can be changed for single servers on their admin page.')
                 ->field('number'),
+            ExtensionSettingDefinition::make('show_in_console', 'show_in_console', true, ['boolean'])
+                ->label('Show subdomain in console')
+                ->help('Shows the server\'s primary subdomain in the console Address card instead of the IP and port.')
+                ->field('toggle')
+                ->frontend()
+                ->frontendType('boolean'),
             ExtensionSettingDefinition::make('blacklist', 'blacklist', ['www', 'mail', 'panel', 'admin', 'api', 'ftp', 'smtp', 'ns1', 'ns2'], [])
                 ->label('Reserved names')
                 ->help('Exact names users cannot take.')

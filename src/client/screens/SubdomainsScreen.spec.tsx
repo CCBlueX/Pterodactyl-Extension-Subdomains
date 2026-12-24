@@ -13,9 +13,10 @@ vi.mock('../api', async (importOriginal) => ({
     rollName: vi.fn(),
 }));
 
-const custom: ServerDomain = { id: 1, name: 'example.com', naming: 'custom', random: false, preview: null };
-const range: ServerDomain = { id: 2, name: 'serv.axo.im', naming: 'pattern', random: false, preview: 'steve-survival' };
-const lucky: ServerDomain = { id: 3, name: 'rand.example.com', naming: 'random', random: true, preview: 'k7m2x9qa' };
+const custom: ServerDomain = { id: 1, name: 'example.com', naming: 'custom', random: false, preview: null, allow_proxy: true };
+const plain: ServerDomain = { id: 4, name: 'bunny.example.net', naming: 'custom', random: false, preview: null, allow_proxy: false };
+const range: ServerDomain = { id: 2, name: 'serv.axo.im', naming: 'pattern', random: false, preview: 'steve-survival', allow_proxy: false };
+const lucky: ServerDomain = { id: 3, name: 'rand.example.com', naming: 'random', random: true, preview: 'k7m2x9qa', allow_proxy: false };
 
 const record = (changes: Partial<SubdomainRecord> = {}): SubdomainRecord => ({
     id: 1,
@@ -174,4 +175,58 @@ test('keeps names on pattern and random domains', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(updateSubdomain).toHaveBeenCalledWith('test-server', 1, { allocation: null, note: 'Main lobby' }));
+});
+
+test('creates a Cloudflare-proxied subdomain for web services and shows the Proxied badge', async () => {
+    const proxiedRecord = record({ id: 2, name: 'map', hostname: 'map.example.com', allocation_id: 2, port: 8100, srv: false, proxied: true, note: 'BlueMap' });
+    vi.mocked(createSubdomain).mockResolvedValue(data({ records: [record(), proxiedRecord], limit: 3 }));
+    renderScreen(['ext.subdomains.read', 'ext.subdomains.create'], data({ limit: 3 }));
+
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'map' } });
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'BlueMap' } });
+    fireEvent.click(screen.getByRole('switch', { name: /Route through Cloudflare proxy/ }));
+
+    expect(screen.getByText(/Reachable over HTTP\/HTTPS at/)).toBeTruthy();
+    expect(screen.getByText('map.example.com')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(createSubdomain).toHaveBeenCalledWith('test-server', { domain: 1, name: 'map', allocation: null, note: 'BlueMap', proxied: true }));
+    expect(await screen.findByText('Proxied')).toBeTruthy();
+});
+
+test('hides the Cloudflare proxy toggle on domains that do not allow proxying', async () => {
+    renderScreen(['ext.subdomains.read', 'ext.subdomains.create'], data({ domains: [plain], limit: 3 }));
+
+    await screen.findByLabelText('Name');
+    expect(screen.queryByRole('switch', { name: /Route through Cloudflare proxy/ })).toBeNull();
+});
+
+test('toggles Cloudflare proxy on and off when editing a subdomain', async () => {
+    vi.mocked(updateSubdomain).mockResolvedValue(data({ records: [record({ srv: false, proxied: true })], limit: 2 }));
+    renderScreen(['ext.subdomains.read', 'ext.subdomains.update'], data({ limit: 2 }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const toggle = await screen.findByRole('switch', { name: /Route through Cloudflare proxy/ });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(updateSubdomain).toHaveBeenCalledWith('test-server', 1, { allocation: null, note: 'Main lobby', proxied: true }));
+
+    // Existing proxied records can still be turned off even if the domain later disallows proxying.
+    cleanup();
+    host?.dispose();
+    vi.mocked(updateSubdomain).mockResolvedValue(data({ records: [record({ proxied: false })], domains: [{ ...custom, allow_proxy: false }], limit: 2 }));
+    renderScreen(['ext.subdomains.read', 'ext.subdomains.update'], data({ records: [record({ srv: false, proxied: true })], domains: [{ ...custom, allow_proxy: false }], limit: 2 }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const disableToggle = await screen.findByRole('switch', { name: /Route through Cloudflare proxy/ });
+    expect(disableToggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(disableToggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(updateSubdomain).toHaveBeenCalledWith('test-server', 1, { allocation: null, note: 'Main lobby', proxied: false }));
 });

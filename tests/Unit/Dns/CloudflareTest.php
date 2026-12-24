@@ -42,6 +42,14 @@ final class CloudflareTest extends TestCase
             ['type' => 'CNAME', 'name' => 'web.example.com', 'ttl' => 1, 'content' => 'node.example.net', 'proxied' => true, 'comment' => 'Lobby'],
             Cloudflare::payload(new DnsRecord('CNAME', 'web.example.com', 'node.example.net', 300, true, comment: 'Lobby')),
         );
+        $this->assertSame(
+            ['type' => 'A', 'name' => 'map.example.com', 'ttl' => 1, 'content' => '203.0.113.7', 'proxied' => true],
+            Cloudflare::payload(new DnsRecord('A', 'map.example.com', '203.0.113.7', 300, true)),
+        );
+        $this->assertSame(
+            ['type' => 'AAAA', 'name' => 'map.example.com', 'ttl' => 1, 'content' => '2001:db8::1', 'proxied' => true],
+            Cloudflare::payload(new DnsRecord('AAAA', 'map.example.com', '2001:db8::1', 300, true)),
+        );
     }
 
     public function test_creates_and_deletes_records_by_id(): void

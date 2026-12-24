@@ -32,12 +32,13 @@ final class ServerController
             'name' => ['nullable', 'string', 'max:63'],
             'allocation' => ['nullable', 'integer'],
             'note' => ['nullable', 'string', 'max:255'],
+            'proxied' => ['sometimes', 'boolean'],
         ]);
 
         $domain = Domain::query()->where('enabled', true)->findOrFail($data['domain']);
 
         // Pattern and random domains build the name themselves, so a name sent for them is refused.
-        $this->attempt(fn () => $this->records->create($server, $domain, self::text($data['name'] ?? null), $data['allocation'] ?? null, self::text($data['note'] ?? null)));
+        $this->attempt(fn () => $this->records->create($server, $domain, self::text($data['name'] ?? null), $data['allocation'] ?? null, self::text($data['note'] ?? null), (bool) ($data['proxied'] ?? false)));
 
         return $this->response($server);
     }
@@ -50,10 +51,18 @@ final class ServerController
             'name' => ['sometimes', 'nullable', 'string', 'max:63'],
             'allocation' => ['nullable', 'integer'],
             'note' => ['nullable', 'string', 'max:255'],
+            'proxied' => ['sometimes', 'boolean'],
         ]);
         $record = Record::query()->with('domain')->where('server_id', $server->id)->findOrFail($id);
 
-        $this->attempt(fn () => $this->records->update($record, $server, $data['allocation'] ?? null, self::text($data['note'] ?? null), self::text($data['name'] ?? null)));
+        $this->attempt(fn () => $this->records->update(
+            $record,
+            $server,
+            $data['allocation'] ?? null,
+            self::text($data['note'] ?? null),
+            self::text($data['name'] ?? null),
+            array_key_exists('proxied', $data) ? (bool) $data['proxied'] : null,
+        ));
 
         return $this->response($server);
     }
@@ -101,7 +110,7 @@ final class ServerController
         ]);
     }
 
-    /** @return array{id: int, name: string, naming: string, random: bool, preview: string|null} */
+    /** @return array{id: int, name: string, naming: string, random: bool, preview: string|null, allow_proxy: bool} */
     private function domain(Server $server, Domain $domain): array
     {
         $naming = $domain->naming();
@@ -112,6 +121,7 @@ final class ServerController
             'naming' => $naming->mode,
             'random' => $naming->isRandom(),
             'preview' => $naming->isAutomatic() ? $this->preview($server, $domain) : null,
+            'allow_proxy' => $domain->allowsProxy(),
         ];
     }
 

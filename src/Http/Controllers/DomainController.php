@@ -29,6 +29,7 @@ final class DomainController
             'provider' => ['required', Rule::in(array_keys(Providers::DEFINITIONS))],
             'eggs' => ['nullable', 'array'],
             'eggs.*' => ['integer', 'exists:eggs,id'],
+            'allow_proxy' => ['sometimes', 'boolean'],
         ]);
         $name = mb_strtolower($data['name']);
         $naming = $this->naming($request);
@@ -43,6 +44,7 @@ final class DomainController
             'zone_name' => $zone->name,
             'credentials' => $credentials,
             'eggs' => self::eggs($data['eggs'] ?? []),
+            'allow_proxy' => Providers::supportsProxy($data['provider']) && (bool) ($data['allow_proxy'] ?? true),
         ] + $naming);
 
         return $this->admin->index();
@@ -53,6 +55,7 @@ final class DomainController
         $domain = Domain::query()->findOrFail($id);
         $data = $request->validate([
             'enabled' => ['sometimes', 'boolean'],
+            'allow_proxy' => ['sometimes', 'boolean'],
             'eggs' => ['sometimes', 'nullable', 'array'],
             'eggs.*' => ['integer', 'exists:eggs,id'],
             'credentials' => ['sometimes', 'array'],
@@ -70,6 +73,10 @@ final class DomainController
 
         if (array_key_exists('eggs', $data)) {
             $domain->eggs = self::eggs($data['eggs'] ?? []);
+        }
+
+        if (array_key_exists('allow_proxy', $data)) {
+            $domain->allow_proxy = Providers::supportsProxy($domain->provider) && (bool) $data['allow_proxy'];
         }
 
         if (array_key_exists('enabled', $data)) {

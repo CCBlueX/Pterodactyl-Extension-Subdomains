@@ -11,6 +11,7 @@ import {
     ServerContentBlock,
     ServerError,
     Spinner,
+    Switch,
     TitledGreyBox,
     httpErrorToHuman,
     toast,
@@ -119,20 +120,36 @@ function CreateForm({ data, identifier, onData }: { data: ServerSubdomains; iden
     const [domain, setDomain] = useState<number | null>(null);
     const [allocation, setAllocation] = useState(PRIMARY);
     const [note, setNote] = useState('');
+    const [proxied, setProxied] = useState(false);
     const selected = data.domains.find((item) => item.id === domain);
     // Pattern and random domains pick the name; the user only sees which one they get.
     const automatic = selected !== undefined && selected.naming !== 'custom';
+    const canProxy = selected?.allow_proxy ?? false;
+    const useProxy = canProxy && proxied;
     const label = automatic ? (selected.preview ?? '') : name;
 
     useEffect(() => setDomain((current) => (data.domains.some((item) => item.id === current) ? current : (data.domains[0]?.id ?? null))), [data.domains]);
+    useEffect(() => {
+        if (!canProxy) {
+            setProxied(false);
+        }
+    }, [canProxy]);
 
     const creation = useMutation({
-        mutationFn: () => createSubdomain(identifier, { domain: domain!, ...(automatic ? {} : { name }), allocation: allocation === PRIMARY ? null : allocation, note }),
+        mutationFn: () =>
+            createSubdomain(identifier, {
+                domain: domain!,
+                ...(automatic ? {} : { name }),
+                allocation: allocation === PRIMARY ? null : allocation,
+                note,
+                ...(useProxy ? { proxied: true } : {}),
+            }),
         onSuccess: (result) => {
             onData(result);
             toast.success('Subdomain created. DNS changes can take a few minutes.');
             setName('');
             setNote('');
+            setProxied(false);
         },
         onError: (error) => toast.error(httpErrorToHuman(error)),
     });
@@ -198,12 +215,26 @@ function CreateForm({ data, identifier, onData }: { data: ServerSubdomains; iden
                         <Input id='sub-note' maxLength={255} placeholder='What this address is for' value={note} onChange={(event) => setNote(event.currentTarget.value)} />
                     </div>
                 </div>
+                {canProxy && (
+                    <Switch
+                        label='Route through Cloudflare proxy'
+                        description='For HTTP/HTTPS services like BlueMap. Skips SRV records and hides your server IP behind Cloudflare.'
+                        checked={proxied}
+                        onChange={setProxied}
+                    />
+                )}
                 <div className='sub:flex sub:flex-col sub:gap-3 sub:sm:flex-row sub:sm:items-center sub:sm:justify-between'>
                     <p className='sub:min-w-0 sub:text-sm sub:text-muted-foreground' aria-live='polite'>
                         {label && selected ? (
-                            <>
-                                Players join with <span className='sub:font-mono sub:text-foreground'>{`${label}.${selected.name}`}</span>
-                            </>
+                            useProxy ? (
+                                <>
+                                    Reachable over HTTP/HTTPS at <span className='sub:font-mono sub:text-foreground'>{`${label}.${selected.name}`}</span>
+                                </>
+                            ) : (
+                                <>
+                                    Players join with <span className='sub:font-mono sub:text-foreground'>{`${label}.${selected.name}`}</span>
+                                </>
+                            )
                         ) : (
                             'Players can join with this address instead of the IP and port.'
                         )}
@@ -229,11 +260,21 @@ function EditDialog({ record, data, identifier, onClose, onSaved }: EditProps) {
     const [name, setName] = useState(record.name);
     const [allocation, setAllocation] = useState(record.allocation_missing ? PRIMARY : (record.allocation_id ?? PRIMARY));
     const [note, setNote] = useState(record.note ?? '');
+    const [proxied, setProxied] = useState(record.proxied);
+    const domain = data.domains.find((item) => item.id === record.domain_id);
     // Only domains where users type the name allow renaming.
-    const renamable = data.domains.find((item) => item.id === record.domain_id)?.naming === 'custom';
+    const renamable = domain?.naming === 'custom';
+    const allowProxy = domain?.allow_proxy ?? false;
     const renamed = renamable && name !== record.name;
+    const proxyChanged = proxied !== record.proxied;
     const saving = useMutation({
-        mutationFn: () => updateSubdomain(identifier, record.id, { ...(renamed ? { name } : {}), allocation: allocation === PRIMARY ? null : allocation, note }),
+        mutationFn: () =>
+            updateSubdomain(identifier, record.id, {
+                ...(renamed ? { name } : {}),
+                allocation: allocation === PRIMARY ? null : allocation,
+                note,
+                ...(proxyChanged ? { proxied } : {}),
+            }),
         onSuccess: (result) => {
             onSaved(result);
             onClose();
@@ -265,6 +306,18 @@ function EditDialog({ record, data, identifier, onClose, onSaved }: EditProps) {
                     <Label htmlFor='sub-edit-note'>Note (optional)</Label>
                     <Input id='sub-edit-note' maxLength={255} value={note} onChange={(event) => setNote(event.currentTarget.value)} />
                 </div>
+                {(allowProxy || record.proxied) && (
+                    <Switch
+                        label='Route through Cloudflare proxy'
+                        description={
+                            !allowProxy && record.proxied
+                                ? 'Proxy is off for this domain. If you turn it off and save, you cannot turn it back on.'
+                                : 'For HTTP/HTTPS services like BlueMap. Skips SRV records and hides your server IP behind Cloudflare.'
+                        }
+                        checked={proxied}
+                        onChange={setProxied}
+                    />
+                )}
             </div>
             <Dialog.Footer>
                 <Button.Text onClick={onClose} disabled={saving.isPending}>

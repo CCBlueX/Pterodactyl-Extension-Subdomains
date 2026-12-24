@@ -16,18 +16,21 @@ final readonly class Providers
     public const array DEFINITIONS = [
         'cloudflare' => [
             'label' => 'Cloudflare',
+            'proxy' => true,
             'fields' => [
                 ['key' => 'token', 'label' => 'API token', 'secret' => true, 'required' => false, 'placeholder' => '', 'help' => 'A token with Zone: Read and DNS: Edit for this domain.'],
             ],
         ],
         'bunny' => [
             'label' => 'Bunny DNS',
+            'proxy' => false,
             'fields' => [
                 ['key' => 'api_key', 'label' => 'API key', 'secret' => true, 'required' => true, 'placeholder' => '', 'help' => 'Your account API key, found under Account settings → API.'],
             ],
         ],
         'powerdns' => [
             'label' => 'PowerDNS',
+            'proxy' => false,
             'fields' => [
                 ['key' => 'url', 'label' => 'API URL', 'secret' => false, 'required' => true, 'placeholder' => 'https://ns1.example.com:8081', 'help' => 'The address of the PowerDNS HTTP API (webserver).'],
                 ['key' => 'api_key', 'label' => 'API key', 'secret' => true, 'required' => true, 'placeholder' => '', 'help' => 'The api-key from pdns.conf.'],
@@ -37,6 +40,21 @@ final readonly class Providers
     ];
 
     public function __construct(private HttpTransport $transport, private Settings $settings) {}
+
+    public static function supportsProxy(string $provider): bool
+    {
+        return (bool) (self::DEFINITIONS[$provider]['proxy'] ?? false);
+    }
+
+    /** Why Cloudflare proxy cannot be enabled on this domain, or null when it is allowed. */
+    public static function proxyProblem(string $provider, bool $allowProxy, string $domain): ?string
+    {
+        return match (true) {
+            ! self::supportsProxy($provider) => 'Cloudflare proxy is only available on Cloudflare domains.',
+            ! $allowProxy => "Cloudflare proxy is not enabled on {$domain}.",
+            default => null,
+        };
+    }
 
     /** @return array<string, list<string>> Validation rules for a provider's credentials. */
     public static function rules(string $provider): array

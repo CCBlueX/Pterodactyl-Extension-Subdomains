@@ -35,6 +35,8 @@ export interface ServerDomain {
     random: boolean;
     /** The name a new subdomain gets on pattern and random domains, null when none is free or users type it. */
     preview: string | null;
+    /** Whether subdomains on this domain may be routed through Cloudflare's HTTP/HTTPS proxy. */
+    allow_proxy: boolean;
 }
 
 export interface ServerSubdomains {
@@ -78,6 +80,7 @@ export interface ProviderField {
 export interface ProviderDefinition {
     id: string;
     label: string;
+    proxy: boolean;
     fields: ProviderField[];
 }
 
@@ -87,6 +90,7 @@ export interface AdminDomain {
     provider: string;
     zone: string;
     enabled: boolean;
+    allow_proxy: boolean;
     eggs: number[];
     naming_mode: NamingMode;
     naming_pattern: string;
@@ -137,6 +141,7 @@ export interface DomainInput extends NamingInput {
     provider: string;
     credentials: Record<string, string>;
     eggs: number[];
+    allow_proxy: boolean;
 }
 
 export interface AdminRecord extends SubdomainRecord {
@@ -177,16 +182,16 @@ export const keys = {
 
 export const getSubdomains = async (identifier: string) => (await http.get<ServerSubdomains>(server(identifier))).data;
 /** Leave the name out on pattern and random domains: the panel picks it. */
-export const createSubdomain = async (identifier: string, input: { domain: number; name?: string; allocation: number | null; note: string }) =>
+export const createSubdomain = async (identifier: string, input: { domain: number; name?: string; allocation: number | null; note: string; proxied?: boolean }) =>
     (await http.post<ServerSubdomains>(server(identifier), input)).data;
-export const updateSubdomain = async (identifier: string, id: number, input: { name?: string; allocation: number | null; note: string }) =>
+export const updateSubdomain = async (identifier: string, id: number, input: { name?: string; allocation: number | null; note: string; proxied?: boolean }) =>
     (await http.patch<ServerSubdomains>(`${server(identifier)}/${id}`, input)).data;
 export const rollName = async (identifier: string, domain: number) => (await http.post<ServerSubdomains>(`${server(identifier)}/domains/${domain}/name`)).data;
 export const deleteSubdomain = async (identifier: string, id: number) => (await http.delete<ServerSubdomains>(`${server(identifier)}/${id}`)).data;
 
 export const getAdmin = async () => (await http.get<AdminOverview>(admin)).data;
 export const addDomain = async (input: DomainInput) => (await http.post<AdminOverview>(`${admin}/domains`, input)).data;
-export const updateDomain = async (id: number, input: Partial<Pick<DomainInput, 'credentials' | 'eggs'> & NamingInput> & { enabled?: boolean }) =>
+export const updateDomain = async (id: number, input: Partial<Pick<DomainInput, 'credentials' | 'eggs' | 'allow_proxy'> & NamingInput> & { enabled?: boolean }) =>
     (await http.patch<AdminOverview>(`${admin}/domains/${id}`, input)).data;
 export const testDomain = async (input: DomainInput & { id?: number }) => (await http.post<{ zone: string; message: string }>(`${admin}/domains/test`, input)).data;
 export const removeDomain = async (id: number) => (await http.delete<AdminOverview>(`${admin}/domains/${id}`)).data;

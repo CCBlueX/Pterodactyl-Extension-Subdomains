@@ -118,11 +118,12 @@ final readonly class Template
     }
 
     /**
+     * @param  bool  $proxied  Per-subdomain Cloudflare proxy override (for HTTP/HTTPS services); forces AUTO_TTL and skips SRV records.
      * @return list<DnsRecord>
      *
      * @throws RuntimeException when the server has no address the template can point to
      */
-    public function records(Target $target, string $name, string $fqdn, string $serverName): array
+    public function records(Target $target, string $name, string $fqdn, string $serverName, bool $proxied = false): array
     {
         $values = [
             'name' => $name,
@@ -134,18 +135,19 @@ final readonly class Template
             'server_name' => $serverName,
         ];
         $comment = mb_substr(self::render($this->comment, $values), 0, 100);
-        $proxied = $this->proxied && ! $this->srv;
+        $isProxied = $proxied || ($this->proxied && ! $this->srv);
+        $ttl = $isProxied ? DnsRecord::AUTO_TTL : $this->ttl;
         $records = [];
 
         if ($target->preferHostname || $this->address === 'cname') {
-            $records[] = new DnsRecord('CNAME', $fqdn, $target->hostname ?? throw new RuntimeException('The node has no hostname to point to. An administrator can set one.'), $this->ttl, $proxied, comment: $comment);
+            $records[] = new DnsRecord('CNAME', $fqdn, $target->hostname ?? throw new RuntimeException('The node has no hostname to point to. An administrator can set one.'), $ttl, $isProxied, comment: $comment);
         } else {
             if ($target->ipv4 !== null && $this->address !== 'aaaa') {
-                $records[] = new DnsRecord('A', $fqdn, $target->ipv4, $this->ttl, $proxied, comment: $comment);
+                $records[] = new DnsRecord('A', $fqdn, $target->ipv4, $ttl, $isProxied, comment: $comment);
             }
 
             if ($target->ipv6 !== null && $this->address !== 'a') {
-                $records[] = new DnsRecord('AAAA', $fqdn, $target->ipv6, $this->ttl, $proxied, comment: $comment);
+                $records[] = new DnsRecord('AAAA', $fqdn, $target->ipv6, $ttl, $isProxied, comment: $comment);
             }
 
             if ($records === []) {
@@ -157,7 +159,7 @@ final readonly class Template
             }
         }
 
-        if ($this->srv && $this->skipPort !== $target->port) {
+        if (! $isProxied && $this->srv && $this->skipPort !== $target->port) {
             $records[] = $this->srvRecord($fqdn, $values, $comment);
         }
 

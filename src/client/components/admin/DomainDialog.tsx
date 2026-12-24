@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Button, Dialog, Input, Label, Select, httpErrorToHuman, toast } from '@pterodactyl/sdk';
+import { Button, Dialog, Input, Label, Select, Switch, httpErrorToHuman, toast } from '@pterodactyl/sdk';
 import { addDomain, testDomain, updateDomain, type AdminDomain, type AdminOverview, type NamingInput } from '../../api';
 import { DEFAULT_PATTERN, MAX_LENGTH, MIN_LENGTH } from '../../naming';
 import NamingFields from './NamingFields';
@@ -18,6 +18,7 @@ export default function DomainDialog({ domain, overview, onClose, onSaved }: Pro
     const [initial] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(domain?.credentials ?? {}).map(([key, value]) => [key, value ?? ''])));
     const [credentials, setCredentials] = useState(initial);
     const [eggs, setEggs] = useState(domain?.eggs ?? []);
+    const [allowProxy, setAllowProxy] = useState(domain ? domain.allow_proxy : true);
     const [naming, setNaming] = useState<NamingInput>({
         naming_mode: domain?.naming_mode ?? 'custom',
         naming_pattern: domain?.naming_pattern ?? DEFAULT_PATTERN,
@@ -25,7 +26,8 @@ export default function DomainDialog({ domain, overview, onClose, onSaved }: Pro
     });
     const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
     const definition = overview.providers.find((item) => item.id === provider);
-    const input = { name, provider, credentials, eggs, ...naming };
+    const supportsProxy = definition?.proxy ?? provider === 'cloudflare';
+    const input = { name, provider, credentials, eggs, allow_proxy: supportsProxy && allowProxy, ...naming };
 
     const testing = useMutation({
         mutationFn: () => testDomain({ ...input, id: domain?.id }),
@@ -33,8 +35,11 @@ export default function DomainDialog({ domain, overview, onClose, onSaved }: Pro
         onError: (error) => setResult({ ok: false, message: httpErrorToHuman(error) }),
     });
     const saving = useMutation({
-        // Unchanged credentials are left out, so saving only the eggs does not ask the provider again.
-        mutationFn: () => (domain ? updateDomain(domain.id, changed ? { credentials, eggs, ...naming } : { eggs, ...naming }) : addDomain(input)),
+        // Unchanged credentials are left out, so saving only the eggs or options does not ask the provider again.
+        mutationFn: () =>
+            domain
+                ? updateDomain(domain.id, changed ? { credentials, eggs, allow_proxy: supportsProxy && allowProxy, ...naming } : { eggs, allow_proxy: supportsProxy && allowProxy, ...naming })
+                : addDomain(input),
         onSuccess: (data) => {
             onSaved(data);
             onClose();
@@ -101,6 +106,14 @@ export default function DomainDialog({ domain, overview, onClose, onSaved }: Pro
                     );
                 })}
                 <NamingFields value={naming} domain={name} editing={domain !== null} onChange={setNaming} />
+                {supportsProxy && (
+                    <Switch
+                        label='Allow Cloudflare proxy'
+                        description='Lets users route subdomains through Cloudflare for HTTP/HTTPS services like BlueMap. Proxied subdomains skip SRV records.'
+                        checked={allowProxy}
+                        onChange={setAllowProxy}
+                    />
+                )}
                 <div>
                     <Label htmlFor='sub-domain-eggs'>Eggs</Label>
                     <Select

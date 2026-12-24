@@ -15,6 +15,9 @@
         "entry": "dist/client.js",
         "mode": "native",
         "prefix": "sub",
+        "views": [
+            "server.stats"
+        ],
         "screens": [
             {
                 "id": "subdomains",

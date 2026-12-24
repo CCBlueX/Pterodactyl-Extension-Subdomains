@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Subdomains\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Subdomains\Dns\Providers;
 use Subdomains\Dns\Zone;
 use Subdomains\Support\Naming;
 
@@ -22,21 +23,22 @@ use Subdomains\Support\Naming;
  * @property string $naming_mode
  * @property string|null $naming_pattern
  * @property int $naming_length
+ * @property bool $allow_proxy
  * @property bool $enabled
  */
 final class Domain extends Model
 {
     protected $table = 'ext_subdomains_domains';
 
-    protected $fillable = ['name', 'provider', 'zone_id', 'zone_name', 'credentials', 'eggs', 'naming_mode', 'naming_pattern', 'naming_length', 'enabled'];
+    protected $fillable = ['name', 'provider', 'zone_id', 'zone_name', 'credentials', 'eggs', 'naming_mode', 'naming_pattern', 'naming_length', 'allow_proxy', 'enabled'];
 
     protected $hidden = ['credentials'];
 
-    protected $attributes = ['enabled' => true, 'provider' => 'cloudflare', 'naming_mode' => Naming::CUSTOM, 'naming_length' => Naming::DEFAULT_LENGTH];
+    protected $attributes = ['enabled' => true, 'provider' => 'cloudflare', 'naming_mode' => Naming::CUSTOM, 'naming_length' => Naming::DEFAULT_LENGTH, 'allow_proxy' => true];
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'credentials' => 'encrypted:array', 'eggs' => 'array', 'naming_length' => 'integer'];
+        return ['enabled' => 'boolean', 'allow_proxy' => 'boolean', 'credentials' => 'encrypted:array', 'eggs' => 'array', 'naming_length' => 'integer'];
     }
 
     public function naming(): Naming
@@ -53,5 +55,10 @@ final class Domain extends Model
     public function allowsEgg(int $egg): bool
     {
         return empty($this->eggs) || in_array($egg, array_map('intval', $this->eggs), true);
+    }
+
+    public function allowsProxy(): bool
+    {
+        return Providers::supportsProxy($this->provider) && (bool) $this->allow_proxy;
     }
 }
